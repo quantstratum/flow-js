@@ -1,6 +1,7 @@
 import type { Fields } from "./decode.js";
 import { ProtocolError } from "./errors.js";
 import { ApiKey, HttpClient, type HttpOptions } from "./http.js";
+import { readStream, type StreamMessage, type Subscription } from "./stream.js";
 import {
   type Book,
   type Candle,
@@ -239,6 +240,27 @@ export class FlowClient {
     const path = `/events/${encodeURIComponent(eventId)}`;
     const { fields: f, limits } = await this.#http.get(path, {}, options.signal);
     return { meta: readMeta(f.child("meta")), event: readEvent(f.child("event")), limits };
+  }
+
+  /**
+   * Live prints and books of a fixed list of streams, over one connection.
+   *
+   * It connects when the first message is asked for, and connects again alone after a loss. Leave the
+   * loop or abort the signal to stop it. A slow caller loses the connection and not the order.
+   */
+  stream(
+    subscriptions: readonly Subscription[],
+    options: ReadOptions = {},
+  ): AsyncGenerator<StreamMessage, void, undefined> {
+    const names = subscriptions.map(({ channel, market }) => {
+      if (!["trades", "book"].includes(channel)) {
+        throw new RangeError("channel must be trades or book");
+      }
+      return `${channel}:${text("market", market, 64)}`;
+    });
+    if (names.length === 0) throw new RangeError("a stream needs one subscription or more");
+    if (new Set(names).size < names.length) throw new RangeError("a subscription is repeated");
+    return readStream(this.#http, subscriptions, options.signal);
   }
 
   #history<T>(

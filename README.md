@@ -2,8 +2,8 @@
 
 Read only TypeScript and JavaScript client for the QuantStratum Flow data API, version 1.
 
-**Draft.** The service is not open and no key exists yet. This client follows the REST contract of Flow at
-the commit in `CONTRACT` and passes its 41 REST examples, copied to `tests/fixtures`. The stream comes later.
+**Draft.** The service is not open and no customer has a key yet. This client follows the contract of Flow at the
+commit in `CONTRACT` and passes its examples of REST and of the stream, copied to `tests/fixtures`.
 
 ```ts
 import { FlowClient } from "@quantstratum/flow";
@@ -33,7 +33,42 @@ for await (const page of flow.trades("ETH")) {                 // every page
 * An `AbortSignal` in the option `signal` stops a read, which then rejects with the reason of the signal.
 * The key is only for servers. It travels in a header, and the client does not follow redirects.
 
-It needs Node.js 26 or later and has no runtime dependencies. There are no orders, wallets, signing or paper
-trading. Publication and licence are not decided.
+## Stream
+
+```ts
+const subscriptions = [
+  { channel: "trades", market: "ETH" },
+  { channel: "book", market: "ETH" },
+] as const;
+
+for await (const message of flow.stream(subscriptions)) {
+  switch (message.type) {
+    case "tradesSnapshot":                             // replaces what you had, and can be empty
+    case "tradesUpdate":                               // new prints
+      console.log(message.type, message.trades.length);
+      break;
+    case "bookSnapshot":
+    case "bookUpdate":                                 // a whole book, or null when there is none
+      console.log(String(message.book?.bids[0]?.price));
+      break;
+    case "disconnected":
+      console.log("old data for now, next try in", message.retryInMs);
+      break;
+    default:                                           // gap, resumed, refused
+      console.log(message);
+  }
+}
+```
+
+* The client keeps the order, asks for what it missed and connects again alone. After `disconnected`, each stream gives
+  `resumed` (nothing was lost) or a new snapshot (prints in between can be missing: ask `trades` later).
+* `gap` is a time that Flow did not see. While it lasts its `toMs` is `null`; another one with the same `fromMs` ends it.
+* `refused` ends one stream and the others go on. A key that is not valid ends all with `ApiError` or `StreamClosedError`.
+* Leave the loop or abort the `signal` to stop. The signal also stops a wait for the next message.
+* Read without long pauses. The service closes the connection of a slow reader, and then the client resumes.
+
+It needs Node.js 26 or later. Its only runtime dependency is `ws`, since the WebSocket of Node.js does not give the
+HTTP answer of a refused opening. There are no orders, wallets, signing or paper trading. Publication and licence
+are not decided.
 
 Run `make pre-push` for every check.

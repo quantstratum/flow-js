@@ -12,7 +12,7 @@ import {
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 // The longest time that a timer of the platform can hold.
-const MAX_DEADLINE_MS = 2 ** 31 - 1;
+export const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -53,10 +53,10 @@ export interface RetryPolicy {
 
 export interface HttpOptions {
   readonly baseUrl: string;
-  /** Total time of one read, with its retries and waits. 60,000 by default. */
+  /** Total time of one read, with its retries and waits, or of the opening of a stream. 60,000 by default. */
   readonly deadlineMs?: number | undefined;
   readonly retry?: RetryPolicy | undefined;
-  /** Size limit of a body after decompression. 32 MiB by default. */
+  /** Size limit of a body after decompression, or of a message of a stream. 32 MiB by default. */
   readonly maxBodyBytes?: number | undefined;
   /** Another `fetch`, for tests. It receives the key in the headers. */
   readonly fetch?: Fetch | undefined;
@@ -107,7 +107,7 @@ function readLimits(headers: Headers): Limits {
   };
 }
 
-function apiError(status: number, headers: Headers, body: Uint8Array): ApiError {
+export function apiError(status: number, headers: Headers, body: Uint8Array): ApiError {
   const headerMs = retryAfterMs(headers.get("Retry-After"));
   const limits = readLimits(headers);
   try {
@@ -138,8 +138,8 @@ function apiError(status: number, headers: Headers, body: Uint8Array): ApiError 
   }
 }
 
-/** The names of a failure of `fetch`. Its own text is left out, since it can show the request. */
-function transportFailure(error: unknown): FlowError {
+/** The names of a failure of `fetch` or of a socket. Its own text is left out, since it can show the request. */
+export function transportFailure(error: unknown): FlowError {
   const cause = error instanceof Error ? (error.cause ?? error) : undefined;
   const code = cause instanceof Error && "code" in cause ? String(cause.code) : "";
   if (/^(?:Z_|ERR__?(?:BROTLI|ZSTD))/.test(code)) {
@@ -150,16 +150,23 @@ function transportFailure(error: unknown): FlowError {
 }
 
 /** Ends after the time or when the signal aborts. The caller looks at the signal. */
-async function sleep(ms: number, signal: AbortSignal): Promise<void> {
+export async function sleep(ms: number, signal: AbortSignal): Promise<void> {
   await new Promise<void>((resolve) => {
     const done = (): void => {
       clearTimeout(timer);
       signal.removeEventListener("abort", done);
       resolve();
     };
-    const timer = setTimeout(done, ms);
+    const timer = setTimeout(done, Math.min(ms, MAX_TIMER_MS));
     signal.addEventListener("abort", done);
   });
+}
+
+/** Where a stream opens. */
+export interface StreamTarget {
+  readonly url: string;
+  readonly key: ApiKey;
+  readonly maxBytes: number;
 }
 
 /** GET requests to one base address, with a deadline and bounded retries. */
@@ -174,7 +181,7 @@ export class HttpClient {
   constructor(key: ApiKey, options: HttpOptions) {
     const { deadlineMs = 60_000, maxBodyBytes = 32 * 1024 * 1024, retry = {} } = options;
     const { attempts = 4, baseMs = 500, capMs = 30_000 } = retry;
-    if (!(deadlineMs > 0 && deadlineMs <= MAX_DEADLINE_MS) || !(maxBodyBytes > 0)) {
+    if (!(deadlineMs > 0 && deadlineMs <= MAX_TIMER_MS) || !(maxBodyBytes > 0)) {
       throw new RangeError("the deadline and the size limit must be positive and within range");
     }
     if (!Number.isInteger(attempts) || attempts < 1 || !(baseMs >= 0) || !(capMs >= 0)) {
@@ -188,15 +195,29 @@ export class HttpClient {
     this.#retry = { attempts, baseMs, capMs };
   }
 
-  /** Reads one JSON object. The deadline covers every attempt and wait. */
+  get streamTarget(): StreamTarget {
+    const url = `${this.#base.replace(/^http/, "ws")}/stream`;
+    return { url, key: this.#key, maxBytes: this.#maxBodyBytes };
+  }
+
+  /** Reads one JSON object. */
   async get(
     path: string,
     query: Readonly<Record<string, string>>,
     signal?: AbortSignal,
   ): Promise<Answer> {
-    signal?.throwIfAborted();
     const search = new URLSearchParams(query).toString();
     const url = this.#base + path + (search && `?${search}`);
+    return this.attempt((stop) => this.#once(url, stop), signal);
+  }
+
+  /** Does it until it works. The deadline covers every attempt and wait. */
+  async attempt<T>(
+    once: (signal: AbortSignal) => Promise<T>,
+    signal?: AbortSignal,
+    attempts = this.#retry.attempts,
+  ): Promise<T> {
+    signal?.throwIfAborted();
     const end = performance.now() + this.#deadlineMs;
     const stop = new AbortController();
     const cancel = (): void => {
@@ -207,23 +228,28 @@ export class HttpClient {
     }, this.#deadlineMs);
     signal?.addEventListener("abort", cancel);
     try {
-      return await this.#attempts(url, stop.signal, end);
+      return await this.#attempts(once, stop.signal, attempts, end);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", cancel);
     }
   }
 
-  async #attempts(url: string, signal: AbortSignal, end: number): Promise<Answer> {
+  async #attempts<T>(
+    once: (signal: AbortSignal) => Promise<T>,
+    signal: AbortSignal,
+    attempts: number,
+    end: number,
+  ): Promise<T> {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.#once(url, signal);
+        return await once(signal);
       } catch (error) {
         signal.throwIfAborted();
         if (!(error instanceof FlowError) || !error.retryable) throw error;
-        if (attempt >= this.#retry.attempts) throw error;
+        if (attempt >= attempts) throw error;
         const asked = error instanceof ApiError ? error.retryAfterMs : null;
-        const wait = asked ?? this.#randomWaitMs(attempt);
+        const wait = asked ?? this.randomWaitMs(attempt);
         // The caller learns the real reason now instead of a deadline later.
         if (performance.now() + wait >= end) throw error;
         await sleep(wait, signal);
@@ -232,10 +258,11 @@ export class HttpClient {
     }
   }
 
-  #randomWaitMs(attempt: number): number {
+  /** A random wait after the attempt with this number, counted from 1. */
+  randomWaitMs(attempt: number): number {
     const { baseMs, capMs } = this.#retry;
     const least = Math.min(baseMs, capMs);
-    const most = Math.min(capMs, baseMs * 2 ** attempt);
+    const most = Math.min(capMs, baseMs * 2 ** Math.min(attempt, 60));
     return least + Math.random() * (most - least);
   }
 

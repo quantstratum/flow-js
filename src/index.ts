@@ -19,6 +19,9 @@ export {
   FlowError,
   type Limits,
   ProtocolError,
+  StreamClosedError,
+  StreamError,
+  type StreamErrorFields,
   TransportError,
 } from "./errors.js";
 export { ApiKey, type Fetch, type RetryPolicy } from "./http.js";
@@ -40,3 +43,16 @@ export type {
   Trade,
   Window,
 } from "./models.js";
+export type {
+  BookSnapshot,
+  BookUpdate,
+  Channel,
+  Disconnected,
+  Refused,
+  Resumed,
+  StreamGap,
+  StreamMessage,
+  Subscription,
+  TradesSnapshot,
+  TradesUpdate,
+} from "./stream.js";

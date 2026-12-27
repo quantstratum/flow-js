@@ -113,6 +113,10 @@ export class Fields {
     return new Fields(this.#get(name), `${this.#path}.${name}`);
   }
 
+  childOrNull(name: string): Fields | null {
+    return this.#get(name) === null ? null : this.child(name);
+  }
+
   rows<T>(name: string, read: (fields: Fields) => T): readonly T[] {
     const value = this.#get(name);
     if (!Array.isArray(value)) throw this.#wrong(name, "a list");

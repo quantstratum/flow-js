@@ -74,3 +74,41 @@ export class ApiError extends FlowError {
     this.limits = fields.limits;
   }
 }
+
+export interface StreamErrorFields {
+  readonly code: string;
+  readonly message: string;
+  readonly retryable: boolean;
+  readonly retryAfterMs: number | null;
+  readonly details: Readonly<Record<string, unknown>>;
+}
+
+/** The server refused a request inside an open stream. It has no HTTP status. */
+export class StreamError extends FlowError {
+  override readonly name = "StreamError";
+  readonly code: string;
+  readonly retryable: boolean;
+  readonly retryAfterMs: number | null;
+  readonly details: Readonly<Record<string, unknown>>;
+
+  constructor(fields: StreamErrorFields) {
+    super(fields.message);
+    this.code = fields.code;
+    this.retryable = fields.retryable;
+    this.retryAfterMs = fields.retryAfterMs;
+    this.details = fields.details;
+  }
+}
+
+/** The connection of a stream was closed. `code` is that of WebSocket, and 1006 without a close frame. */
+export class StreamClosedError extends FlowError {
+  override readonly name = "StreamClosedError";
+  readonly code: number;
+  readonly retryable: boolean;
+
+  constructor(code: number) {
+    super(`the stream was closed with the code ${code}`);
+    this.code = code;
+    this.retryable = code !== 4400 && code !== 4401;
+  }
+}
