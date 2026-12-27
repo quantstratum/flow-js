@@ -19,8 +19,8 @@
     "README.md"
   ],
   "scripts": {
-    "fmt": "prettier --write src \"tests/*.ts\" \"*.ts\" \"*.mjs\"",
-    "fmt-check": "prettier --check src \"tests/*.ts\" \"*.ts\" \"*.mjs\"",
+    "fmt": "prettier --write src \"{tests,examples}/*.ts\" \"*.ts\" \"*.mjs\"",
+    "fmt-check": "prettier --check src \"{tests,examples}/*.ts\" \"*.ts\" \"*.mjs\"",
     "lint": "eslint --max-warnings 0 .",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",

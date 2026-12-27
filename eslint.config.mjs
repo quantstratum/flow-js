@@ -43,6 +43,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ["examples/*.ts"],
+    rules: { "no-console": "off" },
+  },
+  {
     files: ["eslint.config.mjs"],
     ...tseslint.configs.disableTypeChecked,
   },

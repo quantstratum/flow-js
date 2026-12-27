@@ -23,7 +23,8 @@ build: node_modules
 test: node_modules
 	npm test
 
-pre-push: fmt-check lint typecheck build test
+# The examples import the built package.
+pre-push: fmt-check build lint typecheck test
 
 clean:
 	rm -rf dist node_modules
