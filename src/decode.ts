@@ -124,11 +124,6 @@ export class Fields {
     return Object.fromEntries(Object.keys(fields.#values).map((key) => [key, fields.text(key)]));
   }
 
-  decimalMap(name: string): Readonly<Record<string, Decimal>> {
-    const fields = this.child(name);
-    return Object.fromEntries(Object.keys(fields.#values).map((key) => [key, fields.decimal(key)]));
-  }
-
   rawMap(name: string): Readonly<Record<string, unknown>> {
     return this.child(name).#values;
   }

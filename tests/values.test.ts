@@ -75,7 +75,6 @@ describe("Fields", () => {
     for (const json of ["[]", "null", "1.5", '"x"']) expect(() => row(json)).toThrow(ProtocolError);
     expect(() => row('{"a": {}}').rows("a", (f) => f)).toThrow(/not a list/);
     expect(() => row('{"a": {"b": 1}}').textMap("a")).toThrow(/row\.a\.b is not a string/);
-    expect(() => row('{"a": {"b": 1}}').decimalMap("a")).toThrow(/row\.a\.b is not a decimal/);
   });
 });
 

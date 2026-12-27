@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Decimal, ProtocolError } from "../src/index.js";
+import { ProtocolError } from "../src/index.js";
 import { collect, failure, fixture, mocked, type Reply } from "./support.js";
 
 const { response: EMPTY } = fixture("rest-trades-empty-page-continues.json") as { response: Reply };
@@ -50,14 +50,17 @@ describe("FlowClient", () => {
     expect(sent.map(({ url }) => new URL(url).pathname)).toEqual(["/api/v1/events/a%2Fb%3Fc"]);
   });
 
-  it("gives the parameters of an event as text and its metrics as decimals", async () => {
-    const { response } = fixture("rest-event.json") as { response: Reply };
-    const { event, meta } = await mocked([response]).flow.event("j1");
+  it("gives the parameters and the metrics of an event as text", async () => {
+    const { response } = fixture("rest-events.json") as { response: Reply };
+    const { rows, meta } = await mocked([response]).flow.events().page();
+    const [event] = rows;
+    if (event === undefined) return expect.fail("no event");
     expect(event).toMatchObject({ kind: "large-print", knownMs: 1798372740100 });
     expect(event.parameters).toEqual({ minimum_quote: "250000" });
     expect(event.metrics).toEqual({
-      notional_quote: Decimal.parse("299910"),
-      price_quote: Decimal.parse("2999.1"),
+      notional_quote: "299910",
+      price_quote: "2999.1",
+      reported_side: "buy",
     });
     expect(meta.calculation).toBe("events@1");
   });

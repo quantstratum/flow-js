@@ -226,7 +226,8 @@ export interface Event {
   readonly endMs: number;
   readonly knownMs: number;
   readonly parameters: Readonly<Record<string, string>>;
-  readonly metrics: Readonly<Record<string, Decimal>>;
+  /** Each value is a decimal or a word, such as buy in reported_side. Use `Decimal.parse` only on one that you know. */
+  readonly metrics: Readonly<Record<string, string>>;
 }
 
 export function readEvent(f: Fields): Event {
@@ -240,7 +241,7 @@ export function readEvent(f: Fields): Event {
     endMs: f.integer("end_ms"),
     knownMs: f.integer("known_ms"),
     parameters: f.textMap("parameters"),
-    metrics: f.decimalMap("metrics"),
+    metrics: f.textMap("metrics"),
   };
 }
 
