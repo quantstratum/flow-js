@@ -224,8 +224,10 @@ describe("a loss", () => {
           await next;
           if (market !== markets.at(-1)) next = message(stream);
         }
-        // Each one makes the client send a resume, while the rest is still in the system.
-        const filler = "x".repeat(100_000);
+        // Each one makes the client send a resume, while the rest is still in the system. All of it
+        // must fit there: Linux discards what a server that closes did not send yet. With less on
+        // macOS the client reads all before it sends.
+        const filler = "x".repeat(process.platform === "linux" ? 20_000 : 100_000);
         for (const market of markets) {
           peer.send(data("update", 9, { stream: `trades:${market}`, filler }));
         }
