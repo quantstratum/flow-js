@@ -259,6 +259,11 @@ export class HttpClient {
   }
 
   /** A random wait after the attempt with this number, counted from 1. */
+  /** No random wait is longer. */
+  get longestWaitMs(): number {
+    return this.#retry.capMs;
+  }
+
   randomWaitMs(attempt: number): number {
     const { baseMs, capMs } = this.#retry;
     const least = Math.min(baseMs, capMs);

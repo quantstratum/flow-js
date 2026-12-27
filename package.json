@@ -1,6 +1,6 @@
 {
   "name": "@quantstratum/flow",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Read only TypeScript and JavaScript client for the QuantStratum Flow data API",
   "type": "module",

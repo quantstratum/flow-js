@@ -95,12 +95,16 @@ interface State extends Subscription {
   lost: boolean;
   /** Subscriptions in a row that failed and can be tried again. */
   failures: number;
+  /** Do not subscribe before this time of `performance.now()`. */
+  notBefore: number;
 }
 
 /** The streams of one caller, through all its connections. */
 class Streams {
-  /** Connections in a row without a snapshot nor a resumed. */
-  failures = 0;
+  /** Connections in a row that were lost before they lasted. */
+  #failures = 0;
+  /** When this connection gave its first snapshot or resumed. */
+  #goodSince: number | null = null;
   /** What the last error of this connection asked to wait. */
   retryAfterMs: number | null = null;
   readonly #http: HttpClient;
@@ -116,7 +120,16 @@ class Streams {
     this.#states = new Map(
       subscriptions.map(({ channel, market }) => [
         `${channel}:${market}`,
-        { channel, market, phase: "waiting", epoch: "", applied: 0, lost: false, failures: 0 },
+        {
+          channel,
+          market,
+          phase: "waiting",
+          epoch: "",
+          applied: 0,
+          lost: false,
+          failures: 0,
+          notBefore: 0,
+        },
       ]),
     );
     this.#ask();
@@ -131,6 +144,18 @@ class Streams {
     for (const timer of this.#timers) clearTimeout(timer);
     this.#timers.clear();
     this.#socket.close();
+  }
+
+  /**
+   * Counts a loss and gives the random wait after it. Each opening costs a request of the quota, so
+   * only a connection that lasted ends the growth of the waits.
+   */
+  lose(): number {
+    const since = this.#goodSince;
+    if (since !== null && performance.now() - since >= this.#http.longestWaitMs) this.#failures = 0;
+    this.#goodSince = null;
+    this.#failures += 1;
+    return this.#http.randomWaitMs(this.#failures);
   }
 
   /** Goes on with a new connection. */
@@ -148,6 +173,7 @@ class Streams {
       if (state.phase === "refused") continue;
       // A book has another epoch in each connection, so it cannot go on.
       if (state.channel === "trades" && state.phase !== "waiting") this.#resume(state);
+      else if (state.notBefore > performance.now()) this.#subscribeLater(state);
       else this.#subscribe(state);
     }
   }
@@ -208,8 +234,9 @@ class Streams {
     const message = readData(type, f, state, epoch, sequence);
     if (state.phase === "refused") return undefined;
     if (type === "snapshot") {
-      Object.assign(state, { phase: "live", epoch, applied: sequence, lost: false, failures: 0 });
-      this.failures = 0;
+      Object.assign(state, { phase: "live", epoch, applied: sequence, lost: false });
+      Object.assign(state, { failures: 0, notBefore: 0 });
+      this.#goodSince ??= performance.now();
       return message;
     }
     if (state.phase !== "live" || epoch !== state.epoch || sequence <= state.applied) {
@@ -232,7 +259,7 @@ class Streams {
     this.#requests.delete(id);
     if (state?.phase !== "resuming" || epoch !== state.epoch) return undefined;
     state.phase = "live";
-    this.failures = 0;
+    this.#goodSince ??= performance.now();
     if (!state.lost) return undefined;
     state.lost = false;
     return { type: "resumed", channel: state.channel, market: state.market };
@@ -258,23 +285,24 @@ class Streams {
       return undefined;
     }
     if (error.retryable) {
-      this.#subscribeLater(state, error.retryAfterMs);
+      state.failures += 1;
+      const wait = error.retryAfterMs ?? this.#http.randomWaitMs(state.failures);
+      state.notBefore = performance.now() + wait;
+      this.#subscribeLater(state);
       return undefined;
     }
     state.phase = "refused";
     return { type: "refused", channel: state.channel, market: state.market, error };
   }
 
-  #subscribeLater(state: State, askedMs: number | null): void {
+  #subscribeLater(state: State): void {
     state.phase = "waiting";
-    state.failures += 1;
-    const wait = askedMs ?? this.#http.randomWaitMs(state.failures);
     const timer = setTimeout(
       () => {
         this.#timers.delete(timer);
         if (state.phase === "waiting") this.#subscribe(state);
       },
-      Math.min(wait, MAX_TIMER_MS),
+      Math.min(Math.ceil(state.notBefore - performance.now()), MAX_TIMER_MS),
     );
     this.#timers.add(timer);
   }
@@ -333,8 +361,8 @@ export async function* readStream(
       streams.close();
       for (let socket: Socket | undefined; socket === undefined;) {
         if (!lost.retryable) throw lost;
-        streams.failures += 1;
-        const retryInMs = askedWaitMs(lost, streams) ?? http.randomWaitMs(streams.failures);
+        const randomMs = streams.lose();
+        const retryInMs = askedWaitMs(lost, streams) ?? randomMs;
         const due = performance.now() + retryInMs;
         yield { type: "disconnected", error: lost, retryInMs };
         await sleep(Math.max(0, due - performance.now()), signal);

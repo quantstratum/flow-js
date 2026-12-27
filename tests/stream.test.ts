@@ -244,23 +244,32 @@ describe("a loss", () => {
     },
   );
 
-  it("waits longer each time until data arrives", async () => {
+  it("waits longer each time until a connection lasts", async () => {
     vi.spyOn(Math, "random").mockReturnValue(1);
     const server = await streamServer();
-    const stream = client(server, { retry: { baseMs: 1, capMs: 5 } }).stream([TRADES]);
+    const stream = client(server, { retry: { baseMs: 10, capMs: 300 } }).stream([TRADES]);
     let { peer } = await live(server, stream);
     peer.socket.terminate();
     let next = message(stream);
-    for (const retryInMs of [2, 4, 5]) {
+    for (const retryInMs of [20, 40, 80]) {
       expect(await next).toMatchObject({ type: "disconnected", retryInMs });
       next = message(stream);
       peer = await server.peers.take();
-      if (retryInMs < 5) peer.socket.terminate();
+      if (retryInMs < 80) peer.socket.terminate();
     }
-    peer.send({ type: "resumed", id: "1", stream: "trades:ETH", epoch: "e1", after: 7 });
-    expect(await next).toMatchObject({ type: "resumed" });
-    peer.socket.terminate();
-    expect(await message(stream)).toMatchObject({ type: "disconnected", retryInMs: 2 });
+    for (const [lastedMs, retryInMs] of [
+      [0, 160],
+      [310, 20],
+    ] as const) {
+      peer.send({ type: "resumed", id: "1", stream: "trades:ETH", epoch: "e1", after: 7 });
+      expect(await next).toMatchObject({ type: "resumed" });
+      await new Promise((resolve) => setTimeout(resolve, lastedMs));
+      peer.socket.terminate();
+      expect(await message(stream)).toMatchObject({ type: "disconnected", retryInMs });
+      if (lastedMs > 0) break;
+      next = message(stream);
+      peer = await server.peers.take();
+    }
     await stream.return();
   });
 });
@@ -275,6 +284,25 @@ describe("a refused subscription", () => {
     peer.send(data("update", 8));
     expect(await message(stream)).toMatchObject({ type: "tradesUpdate", sequence: 8 });
     expect(await peer.frames.take()).toEqual({ op: "subscribe", id: "3", ...BOOK });
+    await stream.return();
+  });
+
+  it("keeps the wait that the server asked after a loss", async () => {
+    const server = await streamServer();
+    const stream = client(server).stream([TRADES]);
+    const lost = message(stream);
+    const peer = await server.peers.take();
+    await peer.frames.take();
+    const start = performance.now();
+    peer.send(refused("1", { code: "unavailable", retry_after_ms: 300 }));
+    peer.socket.close(1001);
+    expect(await lost).toMatchObject({ type: "disconnected" });
+    const next = message(stream);
+    const second = await server.peers.take();
+    expect(await second.frames.take()).toMatchObject({ op: "subscribe", id: "1" });
+    expect(performance.now() - start).toBeGreaterThanOrEqual(290);
+    second.send(data("snapshot", 1));
+    expect(await next).toMatchObject({ type: "tradesSnapshot" });
     await stream.return();
   });
 
