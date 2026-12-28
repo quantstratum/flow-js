@@ -43,7 +43,7 @@ export interface WindowOptions extends ReadOptions {
 export interface ListOptions extends WindowOptions {
   /** Most rows of one page. */
   readonly limit?: number | undefined;
-  /** `nextCursor` of an earlier page, with the same other options. */
+  /** `nextCursor` of an earlier page, for the same market and method. `limit` can change. */
   readonly cursor?: string | undefined;
 }
 
