@@ -41,6 +41,7 @@ export type {
   Meta,
   Page,
   Trade,
+  Unexamined,
   Window,
 } from "./models.js";
 export type {

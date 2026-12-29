@@ -52,12 +52,30 @@ export function readGap(f: Fields): Gap {
   };
 }
 
+/** A kind of event that Flow did not look for in the part [fromMs, toMs) of the window. */
+export interface Unexamined {
+  readonly kind: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+  /** Such as not_applied or no_level. Other values can be added. */
+  readonly reason: string;
+}
+
+export function readUnexamined(f: Fields): Unexamined {
+  return { kind: f.text("kind"), ...readGap(f) };
+}
+
 /** What is missing. No rows and complete is a quiet market; no rows and a gap is not known. */
 export interface Coverage {
   readonly dataset: string;
   readonly complete: boolean;
   readonly throughMs: number | null;
   readonly gaps: readonly Gap[];
+  /**
+   * Only in the events of one market: the kinds that Flow did not look for, also when `complete`
+   * is true. Empty is that it looked for all. Null is that it does not say.
+   */
+  readonly notExamined: readonly Unexamined[] | null;
 }
 
 export function readCoverage(f: Fields): Coverage {
@@ -66,6 +84,7 @@ export function readCoverage(f: Fields): Coverage {
     complete: f.boolean("complete"),
     throughMs: f.integerOrNull("through_ms"),
     gaps: f.rows("gaps", readGap),
+    notExamined: f.rowsIfThere("not_examined", readUnexamined),
   };
 }
 

@@ -159,7 +159,7 @@ afterEach(() => {
 
 describe("the examples of the contract", () => {
   it("are all there", () => {
-    expect(CASES).toHaveLength(39);
+    expect(CASES).toHaveLength(41);
     expect(RETRIES).toHaveLength(2);
   });
 
@@ -191,6 +191,22 @@ describe("the examples of the contract", () => {
       if (second === undefined) return expect.fail("no second request was sent");
       checkRequest(second, BASE, request.path, expected["next_query"] as Query);
     }
+  });
+
+  it.each(["one", "none", "absent"])("say the kinds that were not examined: %s", async (listed) => {
+    const { response } = fixture("rest-events-kind-not-examined.json") as Case;
+    const body = JSON.parse(response.body) as { coverage: { not_examined?: unknown[] } };
+    if (listed === "none") body.coverage.not_examined = [];
+    if (listed === "absent") delete body.coverage.not_examined;
+    const { flow } = mocked([{ ...response, body: JSON.stringify(body) }], { baseUrl: BASE });
+    const { coverage } = await flow.events({ market: "SOL", kind: "depth-shock" }).page();
+    const one = {
+      kind: "depth-shock",
+      fromMs: 1798286400000,
+      toMs: 1798372800000,
+      reason: "not_applied",
+    };
+    expect(coverage.notExamined).toEqual({ one: [one], none: [], absent: null }[listed]);
   });
 
   it.each(RETRIES)("%s", async (name) => {

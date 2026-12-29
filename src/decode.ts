@@ -123,6 +123,10 @@ export class Fields {
     return value.map((row, index) => read(new Fields(row, `${this.#path}.${name}.${index}`)));
   }
 
+  rowsIfThere<T>(name: string, read: (fields: Fields) => T): readonly T[] | null {
+    return Object.hasOwn(this.#values, name) ? this.rows(name, read) : null;
+  }
+
   textMap(name: string): Readonly<Record<string, string>> {
     const fields = this.child(name);
     return Object.fromEntries(Object.keys(fields.#values).map((key) => [key, fields.text(key)]));
