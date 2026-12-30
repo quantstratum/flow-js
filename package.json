@@ -2,6 +2,7 @@
   "name": "@quantstratum/flow",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
   "description": "Read only TypeScript and JavaScript client for the QuantStratum Flow data API",
   "type": "module",
   "engines": {
