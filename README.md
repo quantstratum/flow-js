@@ -106,7 +106,7 @@ What the main types have:
 It needs Node.js 26 or later, ES modules. The package is not in a public registry yet: install it from its tag.
 
 ```sh
-npm install github:quantstratum/flow-js#v0.2.0
+npm install github:quantstratum/flow-js#v0.2.1
 ```
 
 npm builds the package from its source during the installation.
